@@ -215,7 +215,7 @@ describe('successful send', () => {
         subject: 'Määräpäivä',
         text: 'plain',
         html: '<p>rich</p>',
-        reply_to: 'replies@example.com',
+        replyTo: 'replies@example.com',
       },
     ]);
   });

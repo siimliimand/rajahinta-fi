@@ -145,7 +145,7 @@ describe('parseSendEmailRequest — acceptance', () => {
     const parsed = parseSendEmailRequest(validBase);
     expect(parsed).toEqual({
       ok: true,
-      value: { to: 'ops@example.com', subject: 'Alert', text: 'hello' },
+      value: { to: 'ops@example.com', subject: 'Alert', text: 'hello', stream: 'user' },
     });
   });
 
@@ -157,7 +157,7 @@ describe('parseSendEmailRequest — acceptance', () => {
     });
     expect(parsed).toEqual({
       ok: true,
-      value: { to: 'ops@example.com', subject: 'Alert', html: '<p>hello</p>' },
+      value: { to: 'ops@example.com', subject: 'Alert', html: '<p>hello</p>', stream: 'user' },
     });
   });
 
@@ -176,6 +176,7 @@ describe('parseSendEmailRequest — acceptance', () => {
         text: 'hello',
         html: '<p>hello</p>',
         replyTo: 'replies@example.com',
+        stream: 'user',
       },
     });
   });

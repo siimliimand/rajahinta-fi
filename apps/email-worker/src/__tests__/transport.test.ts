@@ -54,7 +54,7 @@ describe('SendEmailBindingTransport', () => {
       subject: 'Alert',
       text: 'body',
       html: '<p>body</p>',
-      reply_to: 'replies@example.com',
+      replyTo: 'replies@example.com',
     });
   });
 

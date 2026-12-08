@@ -84,8 +84,19 @@ export async function secretsMatch(
 
 export interface CreateEmailWorkerAppOptions {
   readonly env: WorkerEnv;
-  /** Transport override for tests — defaults to the send_email binding adapter. */
+  /** User-stream transport override for tests — defaults to the `EMAIL` binding adapter. */
   readonly transport?: EmailTransport;
+  /** Ops-stream transport override for tests — defaults to the `OPS_EMAIL` binding adapter. */
+  readonly opsTransport?: EmailTransport;
+}
+
+/** Cloudflare Email Service errors carry a string `code` (e.g. E_RECIPIENT_PLAN_RESTRICTED). */
+function errorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  }
+  return undefined;
 }
 
 export function createEmailWorkerApp(
@@ -93,8 +104,11 @@ export function createEmailWorkerApp(
 ): Hono {
   const app = new Hono();
   const env = options.env;
-  const transport =
+  const userTransport =
     options.transport ?? new SendEmailBindingTransport(env.EMAIL);
+  const opsTransport: EmailTransport | undefined =
+    options.opsTransport ??
+    (env.OPS_EMAIL ? new SendEmailBindingTransport(env.OPS_EMAIL) : undefined);
 
   app.onError((error, c) => {
     if (error instanceof ApiError) {
@@ -146,8 +160,14 @@ export function createEmailWorkerApp(
       );
     }
 
-    // 4. Sender configuration — operator errors, not caller errors.
-    if (!env.EMAIL) {
+    // 4. Sender configuration — operator errors, not caller errors. The ops
+    // stream never falls back to the user binding: no pinned binding, no send.
+    const request = parsed.value;
+    const stream = 'digest' in request ? 'user' : request.stream;
+    if (stream === 'ops' && !opsTransport) {
+      throw new ApiError(503, 'OPS_EMAIL binding is not configured');
+    }
+    if (stream === 'user' && !env.EMAIL && !options.transport) {
       throw new ApiError(503, 'EMAIL binding is not configured');
     }
     if (!env.EMAIL_FROM || !isValidEmailFormat(env.EMAIL_FROM)) {
@@ -157,7 +177,6 @@ export function createEmailWorkerApp(
     // 5. Render + build MIME and dispatch through the port. The digest
     // kind renders server-side (apps/email-worker owns digest subject and
     // body); the generic kind carries its subject/body verbatim.
-    const request = parsed.value;
     const email: OutgoingEmail =
       'digest' in request
         ? {
@@ -170,13 +189,27 @@ export function createEmailWorkerApp(
               onboardingUrl: onboardingUrl(env),
             }),
           }
-        : { from: env.EMAIL_FROM, ...request };
+        : {
+            from: env.EMAIL_FROM,
+            to: request.to,
+            subject: request.subject,
+            ...(request.text !== undefined ? { text: request.text } : {}),
+            ...(request.html !== undefined ? { html: request.html } : {}),
+            ...(request.replyTo !== undefined ? { replyTo: request.replyTo } : {}),
+            ...(request.unsubscribeUrl !== undefined
+              ? { unsubscribeUrl: request.unsubscribeUrl }
+              : {}),
+          };
     const built = buildMimeMessage(email);
+    const transport = stream === 'ops' ? opsTransport! : userTransport;
     try {
       await transport.send(built);
     } catch (dispatchError) {
+      // The Email Service code (E_RECIPIENT_PLAN_RESTRICTED,
+      // E_SENDER_DOMAIN_NOT_AVAILABLE, ...) is what tells the operator WHY
+      // a send was refused — log it explicitly.
       console.error(
-        `email-worker: dispatch failed messageId=${built.messageId}`,
+        `email-worker: dispatch failed messageId=${built.messageId} stream=${stream} code=${errorCode(dispatchError) ?? 'none'}`,
         dispatchError instanceof Error ? dispatchError.stack : String(dispatchError),
       );
       throw new ApiError(502, 'Email delivery failed', 'EmailDeliveryError');
@@ -187,6 +220,7 @@ export function createEmailWorkerApp(
         accepted: true,
         messageId: built.messageId,
         to: request.to,
+        stream,
         status: 'sent',
       },
       202,

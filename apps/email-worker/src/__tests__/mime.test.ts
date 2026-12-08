@@ -171,7 +171,7 @@ describe('buildMimeMessage — multipart/alternative', () => {
 });
 
 describe('buildMimeMessage — binding payload', () => {
-  it('emits the structured binding message with reply_to mapping and raw subject', () => {
+  it('emits the structured binding message with replyTo mapping (Workers API camelCase) and raw subject', () => {
     const built = build({
       to: 'ops@example.com',
       subject: 'Määräpäivä',
@@ -185,13 +185,14 @@ describe('buildMimeMessage — binding payload', () => {
       subject: 'Määräpäivä', // raw — the binding encodes its own headers
       text: 't',
       html: '<p>h</p>',
-      reply_to: 'replies@example.com',
+      replyTo: 'replies@example.com',
     });
   });
 
   it('omits html key for text-only messages', () => {
     const built = build({ to: 'ops@example.com', subject: 's', text: 't' });
     expect('html' in built.bindingMessage).toBe(false);
-    expect('reply_to' in built.bindingMessage).toBe(false);
+    expect('replyTo' in built.bindingMessage).toBe(false);
+    expect('headers' in built.bindingMessage).toBe(false);
   });
 });

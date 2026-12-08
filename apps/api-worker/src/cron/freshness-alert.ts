@@ -272,6 +272,8 @@ export interface AlertEmail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  /** Operational mail: the email Worker sends it only via the operator-pinned binding. */
+  readonly stream: 'ops';
 }
 
 /**
@@ -316,7 +318,7 @@ export function buildAlertEmail(
     `Action: ${action}`,
     '',
   ].join('\n');
-  return { to, subject, text };
+  return { to, subject, text, stream: 'ops' };
 }
 
 /**

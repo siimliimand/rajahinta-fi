@@ -8,14 +8,21 @@
  * @module env
  */
 
-/** Structured message the Cloudflare `send_email` binding consumes. */
+/**
+ * Structured message the Cloudflare Email Service `send_email` binding
+ * consumes (Workers API `EmailMessageBuilder`: camelCase `replyTo`, custom
+ * `headers` limited to the Email Service allowlist — List-Unsubscribe and
+ * List-Unsubscribe-Post are on it; a disallowed header rejects the whole
+ * send with E_HEADER_NOT_ALLOWED).
+ */
 export interface SendEmailBindingMessage {
   readonly from: string;
   readonly to: string;
   readonly subject: string;
   readonly text?: string;
   readonly html?: string;
-  readonly reply_to?: string;
+  readonly replyTo?: string;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** Shape of the `send_email` binding under key `EMAIL` in wrangler.jsonc. */
@@ -25,8 +32,21 @@ export interface SendEmailBinding {
 
 /** Bindings and config the Worker reads from the request environment. */
 export interface WorkerEnv {
-  /** Cloudflare Email Service `send_email` binding (SPF/DKIM managed by Cloudflare). */
+  /**
+   * User-mail `send_email` binding (SPF/DKIM managed by Cloudflare). In
+   * staging and production it carries no recipient restriction, so mail
+   * reaches the address the caller names (Workers Paid + a domain onboarded
+   * to Email Sending — change weekly-price-email, phase 0).
+   */
   readonly EMAIL: SendEmailBinding;
+  /**
+   * Operator-only binding, pinned by `destination_address` to the operator
+   * inbox in every environment. Requests on the `ops` stream are sent
+   * ONLY through this binding, so operational mail can never reach any
+   * other address even if a caller misnames the recipient. Absent → ops
+   * sends fail closed with 503.
+   */
+  readonly OPS_EMAIL?: SendEmailBinding;
   /**
    * Shared secret required in the `X-Email-Send-Secret` request header.
    * Worker Secret — set per environment via `wrangler secret put`; never a

@@ -33,12 +33,19 @@ export interface EmailDispatchTarget {
   readonly sendSecret?: string;
 }
 
-/** The structured body the send contract accepts. */
+/**
+ * The structured body the send contract accepts. `stream: 'ops'` routes
+ * the mail through the email Worker's operator-pinned binding (never to
+ * any other inbox); omitted means user mail. `unsubscribeUrl` (https)
+ * becomes the List-Unsubscribe / List-Unsubscribe-Post header pair.
+ */
 export interface EmailDispatchBody {
   readonly to: string;
   readonly subject: string;
   readonly text?: string;
   readonly html?: string;
+  readonly stream?: 'user' | 'ops';
+  readonly unsubscribeUrl?: string;
 }
 
 /** True when dispatch could plausibly reach the email Worker. */
@@ -72,6 +79,8 @@ export async function dispatchEmailToWorker(
       subject: mail.subject,
       ...(mail.text !== undefined ? { text: mail.text } : {}),
       ...(mail.html !== undefined ? { html: mail.html } : {}),
+      ...(mail.stream !== undefined ? { stream: mail.stream } : {}),
+      ...(mail.unsubscribeUrl !== undefined ? { unsubscribeUrl: mail.unsubscribeUrl } : {}),
     }),
   };
   // Binding fetch takes a Request; global fetch keeps the (url, init)

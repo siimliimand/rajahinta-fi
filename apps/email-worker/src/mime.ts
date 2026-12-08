@@ -30,7 +30,17 @@ export interface OutgoingEmail {
   readonly text?: string;
   readonly html?: string;
   readonly replyTo?: string;
+  /**
+   * HTTPS one-click unsubscribe URL. When present the message carries
+   * `List-Unsubscribe: <url>` and `List-Unsubscribe-Post:
+   * List-Unsubscribe=One-Click` (RFC 2369 / RFC 8058; required by Gmail and
+   * Yahoo for bulk senders).
+   */
+  readonly unsubscribeUrl?: string;
 }
+
+/** RFC 8058 one-click marker — must be exactly this value (case-sensitive). */
+export const LIST_UNSUBSCRIBE_POST_VALUE = 'List-Unsubscribe=One-Click';
 
 export interface BuiltEmailMessage {
   /** Generated Message-ID including angle brackets, e.g. `<uuid@rajahinta.fi>`. */
@@ -97,6 +107,19 @@ export function buildMimeMessage(
   assertNoCrlf(email.to, 'to');
   assertNoCrlf(email.subject, 'subject');
   if (email.replyTo !== undefined) assertNoCrlf(email.replyTo, 'replyTo');
+  if (email.unsubscribeUrl !== undefined) {
+    assertNoCrlf(email.unsubscribeUrl, 'unsubscribeUrl');
+    if (!email.unsubscribeUrl.startsWith('https://')) {
+      throw new Error('unsubscribeUrl must be an https:// URL');
+    }
+  }
+  const listHeaders: Record<string, string> | undefined =
+    email.unsubscribeUrl !== undefined
+      ? {
+          'List-Unsubscribe': `<${email.unsubscribeUrl}>`,
+          'List-Unsubscribe-Post': LIST_UNSUBSCRIBE_POST_VALUE,
+        }
+      : undefined;
 
   const messageId = `<${messageIdLocalPart}@${MESSAGE_ID_DOMAIN}>`;
   const date = formatRfc5322Date(now);
@@ -108,6 +131,7 @@ export function buildMimeMessage(
     `Subject: ${encodeSubjectHeader(email.subject)}`,
     `Date: ${date}`,
     `Message-ID: ${messageId}`,
+    ...Object.entries(listHeaders ?? {}).map(([name, value]) => `${name}: ${value}`),
     'MIME-Version: 1.0',
   ];
 
@@ -144,7 +168,8 @@ export function buildMimeMessage(
     subject: email.subject,
     ...(email.text !== undefined ? { text: email.text } : {}),
     ...(email.html !== undefined ? { html: email.html } : {}),
-    ...(email.replyTo !== undefined ? { reply_to: email.replyTo } : {}),
+    ...(email.replyTo !== undefined ? { replyTo: email.replyTo } : {}),
+    ...(listHeaders !== undefined ? { headers: listHeaders } : {}),
   };
 
   return { messageId, date, mime, bindingMessage };

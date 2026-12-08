@@ -3,16 +3,32 @@
 // Service `send_email` binding.
 //
 // The verified sending domain is rajahinta.fi (SPF/DKIM managed by
-// Cloudflare Email Service — see RUNBOOK.md). `destination_address` pins
-// every message the binding sends to the verified operator inbox
-// (siim.liimand@gmail.com) in every environment.
+// Cloudflare Email Service — see RUNBOOK.md).
+//
+// Two bindings (change weekly-price-email, phase 0, owner-approved
+// 2026-12-07):
+//   EMAIL      user mail (verification, password reset, alerts, digests,
+//              newsletter, weekly email). In STAGING and PRODUCTION it has
+//              no restriction attribute, so mail reaches the recipient the
+//              caller names. Email Service allows that on Workers Paid with
+//              a domain onboarded to Email Sending; otherwise sends fail
+//              with E_RECIPIENT_PLAN_RESTRICTED / E_RECIPIENT_NOT_ALLOWED,
+//              logged by the worker with the code. The top-level default
+//              and `dev` keep EMAIL pinned to the operator inbox so local
+//              runs can never mail real people.
+//   OPS_EMAIL  operational mail (`stream: "ops"`, e.g. freshness alerts),
+//              pinned by `destination_address` to the operator inbox in
+//              every environment. The worker sends ops mail ONLY through
+//              this binding and fails closed (503) without it.
+// Before this change every binding pinned ALL mail to the operator inbox,
+// so no user-facing email reached its recipient.
 //
 // EMAIL_SEND_SECRET is deliberately NOT a var here — it is a Worker Secret
 // set per environment with `wrangler secret put EMAIL_SEND_SECRET --env <env>`
 // and must never appear in this file.
 //
 // Environments (design D9): `dev`, `staging`, `production`, each with its own
-// worker name, from-address var, and pinned destination binding. Secrets are
+// worker name, from-address var, and EMAIL/OPS_EMAIL bindings (above). Secrets are
 // per environment (`wrangler secret put EMAIL_SEND_SECRET --env <env>`).
 //
 // EU placement (task 6.5, design D9 — placement review): this Worker carries
@@ -29,6 +45,10 @@
     {
       "name": "EMAIL",
       "destination_address": "siim.liimand@gmail.com"
+    },
+    {
+      "name": "OPS_EMAIL",
+      "destination_address": "siim.liimand@gmail.com"
     }
   ],
   "vars": {
@@ -44,6 +64,10 @@
         {
           "name": "EMAIL",
           "destination_address": "siim.liimand@gmail.com"
+        },
+        {
+          "name": "OPS_EMAIL",
+          "destination_address": "siim.liimand@gmail.com"
         }
       ],
       "vars": {
@@ -56,8 +80,9 @@
     "staging": {
       "name": "rajahinta-email-staging",
       "send_email": [
+        { "name": "EMAIL" },
         {
-          "name": "EMAIL",
+          "name": "OPS_EMAIL",
           "destination_address": "siim.liimand@gmail.com"
         }
       ],
@@ -71,8 +96,9 @@
     "production": {
       "name": "rajahinta-email-production",
       "send_email": [
+        { "name": "EMAIL" },
         {
-          "name": "EMAIL",
+          "name": "OPS_EMAIL",
           "destination_address": "siim.liimand@gmail.com"
         }
       ],

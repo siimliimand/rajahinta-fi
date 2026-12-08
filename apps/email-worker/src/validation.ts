@@ -59,12 +59,23 @@ export function isValidEmailFormat(email: string): boolean {
   return true;
 }
 
+/**
+ * Delivery stream. `user` (default) goes through the unrestricted user-mail
+ * binding; `ops` goes ONLY through the operator-pinned binding.
+ */
+export type EmailStream = 'user' | 'ops';
+
+/** Upper bound for the one-click unsubscribe URL (Email Service caps a header value at 2,048 bytes). */
+export const MAX_UNSUBSCRIBE_URL_LENGTH = 2000;
+
 export interface SendEmailRequest {
   readonly to: string;
   readonly subject: string;
   readonly text?: string;
   readonly html?: string;
   readonly replyTo?: string;
+  readonly stream: EmailStream;
+  readonly unsubscribeUrl?: string;
 }
 
 /**
@@ -176,6 +187,21 @@ export function parseSendEmailRequest(raw: unknown): SendEmailRequestParse {
     }
   }
 
+  let stream: EmailStream = 'user';
+  const streamValue = raw['stream'];
+  if (streamValue !== undefined) {
+    if (streamValue !== 'user' && streamValue !== 'ops') {
+      return fail(422, "'stream' must be 'user' or 'ops'");
+    }
+    stream = streamValue;
+  }
+
+  const unsubscribeUrl = raw['unsubscribeUrl'];
+  if (unsubscribeUrl !== undefined) {
+    const rejection = validateUnsubscribeUrl(unsubscribeUrl);
+    if (rejection !== null) return rejection;
+  }
+
   return {
     ok: true,
     value: {
@@ -184,8 +210,39 @@ export function parseSendEmailRequest(raw: unknown): SendEmailRequestParse {
       ...(text !== undefined ? { text } : {}),
       ...(html !== undefined ? { html } : {}),
       ...(replyTo !== undefined ? { replyTo } : {}),
+      stream,
+      ...(unsubscribeUrl !== undefined ? { unsubscribeUrl: unsubscribeUrl as string } : {}),
     },
   };
+}
+
+/**
+ * One-click unsubscribe URL: an absolute https URL (Email Service rejects
+ * non-TLS List-Unsubscribe URIs), no whitespace or line breaks (header
+ * injection), bounded length.
+ */
+function validateUnsubscribeUrl(
+  value: unknown,
+): Extract<SendEmailRequestParse, { ok: false }> | null {
+  if (typeof value !== 'string') {
+    return fail(422, "'unsubscribeUrl' must be a string");
+  }
+  if (value.length > MAX_UNSUBSCRIBE_URL_LENGTH) {
+    return fail(413, `'unsubscribeUrl' exceeds the ${MAX_UNSUBSCRIBE_URL_LENGTH}-character limit`);
+  }
+  if (/[\s<>]/.test(value)) {
+    return fail(422, "'unsubscribeUrl' must not contain whitespace or angle brackets");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return fail(422, "'unsubscribeUrl' must be an absolute https URL");
+  }
+  if (parsed.protocol !== 'https:') {
+    return fail(422, "'unsubscribeUrl' must be an absolute https URL");
+  }
+  return null;
 }
 
 /**
@@ -206,7 +263,7 @@ function parseDigestSendRequest(
 ): SendEmailRequestParse {
   // The digest kind carries ONLY the structured fields — subject/body
   // fields would be silently ignored, so their presence is a caller bug.
-  for (const field of ['subject', 'text', 'html', 'replyTo'] as const) {
+  for (const field of ['subject', 'text', 'html', 'replyTo', 'stream', 'unsubscribeUrl'] as const) {
     if (raw[field] !== undefined) {
       return fail(422, `'${field}' must not be combined with 'digest'`);
     }

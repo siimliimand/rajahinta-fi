@@ -245,6 +245,9 @@ describe('handleFreshnessAlert', () => {
     };
 
     expect(body.to).toBe('ops@example.com');
+    // Operational mail rides the email Worker's operator-pinned binding
+    // (change weekly-price-email, phase 0) — never the user-mail binding.
+    expect((body as { stream?: string }).stream).toBe('ops');
     expect(body.subject).toContain('rajahinta_data_quality_stale_price_share_ratio');
     expect(body.subject).toContain('CRITICAL');
     expect(body.text).toContain('rajahinta_data_quality_stale_price_share_ratio');
@@ -312,6 +315,7 @@ describe('handleFreshnessAlert', () => {
     expect(request.headers.get('x-email-send-secret')).toBe('test-shared-secret');
     expect(JSON.parse(await request.text())).toMatchObject({
       to: 'ops@example.com',
+      stream: 'ops',
     });
   });
 
